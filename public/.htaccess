@@ -13,10 +13,8 @@
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
 
-    # Redirect Trailing Slashes If Not A Folder...
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteCond %{REQUEST_URI} (.+)/$
-    RewriteRule ^ %1 [L,R=301]
+    # Niente redirect della barra finale: con l'app in una sottocartella REQUEST_URI è già riscritto e porterebbe
+    # a /contabilita/public/...; il router di Laravel ignora da solo la barra finale.
 
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
