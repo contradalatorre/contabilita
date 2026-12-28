@@ -1,14 +1,14 @@
 name: Pubblica
 
-# main va in produzione (contabilita/), prova nell'ambiente di prova (contabilita-test/, database a parte).
+# Solo main pubblica, in produzione (contabilita/): non c'è un ambiente di prova.
 # Nessun altro branch pubblica: né integrazione né ticket/*. Nessun avvio a mano.
-# Credenziali e configurazione stanno nei segreti degli ambienti GitHub "produzione" e "prova"
+# Credenziali e configurazione stanno nei segreti dell'ambiente GitHub "produzione"
 # (Settings > Environments), mai nel repo. Elenco e prima installazione: docs/pubblicazione.md.
 on:
   push:
-    branches: [main, prova]
+    branches: [main]
 
-# Una pubblicazione alla volta per ambiente, senza interromperne una già iniziata a metà.
+# Una pubblicazione alla volta, senza interromperne una già iniziata a metà.
 concurrency:
   group: pubblica-${{ github.ref_name }}
   cancel-in-progress: false
@@ -23,7 +23,7 @@ jobs:
   pubblica:
     needs: test
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'produzione' || 'prova' }}
+    environment: produzione
     steps:
       - uses: actions/checkout@v4
 

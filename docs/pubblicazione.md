@@ -1,38 +1,38 @@
 # Pubblicazione su Aruba
 
-`main` va in produzione (cartella `contabilita/`), il branch `prova` nell'ambiente di prova (`contabilita-test/`, con un database a parte). Nessun altro branch pubblica. Lo fa `.github/workflows/pubblica.yml`: lancia i test, costruisce dipendenze e stili, scrive il `.env` dai segreti, carica via FTPS e controlla che configurazione, codice, `storage`, log e backup non siano raggiungibili dal web (`scripts/controlla-pubblicazione.sh`).
+`main` va in produzione (cartella `contabilita/`). Non c'è un ambiente di prova: nessun altro branch pubblica, e le prove si fanno in locale con Docker (vedi *Prove a secco*). Lo fa `.github/workflows/pubblica.yml`: lancia i test, costruisce dipendenze e stili, scrive il `.env` dai segreti, carica via FTPS e controlla che configurazione, codice, `storage`, log e backup non siano raggiungibili dal web (`scripts/controlla-pubblicazione.sh`).
 
 La pubblicazione reale aspetta il passaggio del sito a PHP 8.x (ADR 0001).
 
-## Da preparare una volta, per ciascun ambiente
+## Da preparare una volta
 
-In Settings > Environments crea `produzione` e `prova`. Su ciascuno imposta *Deployment branches* su un solo branch (`produzione` solo `main`, `prova` solo `prova`): senza, un branch qualunque con un workflow modificato leggerebbe i segreti di produzione. Su `produzione` conviene anche chiedere l'approvazione di una persona. In ciascuno:
+In Settings > Environments crea `produzione` e imposta *Deployment branches* sul solo `main`: senza, un branch qualunque con un workflow modificato leggerebbe i segreti di produzione. Conviene anche chiedere l'approvazione di una persona. Nell'ambiente:
 
 | Tipo | Nome | Contenuto |
 | --- | --- | --- |
 | Segreto | `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD` | accesso FTPS di Aruba |
-| Segreto | `APP_KEY` | chiave dell'app, diversa per ogni ambiente (`php artisan key:generate --show`) |
-| Segreto | `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | database MySQL dell'ambiente: **quello di prova ha un database diverso da quello di produzione** |
+| Segreto | `APP_KEY` | chiave dell'app (`php artisan key:generate --show`) |
+| Segreto | `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | database MySQL dell'app |
 | Segreto | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | credenziali OAuth di Google |
 | Configurazione | schermata di consenso OAuth (Google Cloud) | tipo **Esterno**, stato di pubblicazione **In produzione**, solo gli scope `openid`, `email` e `profile` (non sensibili: nessuna verifica degli scope; la verifica del brand serve solo per mostrare nome e logo). *Interno* blocca (`org_internal`) gli account fuori dall'organizzazione, come quelli esterni di #35; *Test* ammette solo gli utenti di prova elencati a mano (al massimo 100) |
-| Configurazione | client OAuth (Google Cloud) | tra gli *URI di reindirizzamento autorizzati* registra `<SITO_URL>/accesso/google/ritorno`, uno per ambiente (produzione e prova). Se manca, Google risponde `redirect_uri_mismatch` e nessuno entra |
+| Configurazione | client OAuth (Google Cloud) | tra gli *URI di reindirizzamento autorizzati* registra `<SITO_URL>/accesso/google/ritorno`. Se manca, Google risponde `redirect_uri_mismatch` e nessuno entra |
 | Segreto | `AMMINISTRATORI_INIZIALI` | email di chi diventa Amministratore al primo accesso, separate da virgola: vale solo finché nell'app non è mai stato assegnato il ruolo di Amministratore, e una volta sola (lo ricorda il registro degli accessi, evento `amministratore_iniziale`; #35). Dopo l'avvio conviene svuotarla |
-| Segreto | `EMERGENZA_PASSWORD_HASH`, `EMERGENZA_TOTP_SECRET` | hash della password e segreto TOTP dell'account di emergenza (#36), diversi per ogni ambiente: si generano con `docker compose run --rm tools php artisan emergenza:credenziali` (vedi sotto) |
+| Segreto | `EMERGENZA_PASSWORD_HASH`, `EMERGENZA_TOTP_SECRET` | hash della password e segreto TOTP dell'account di emergenza (#36): si generano con `docker compose run --rm tools php artisan emergenza:credenziali` (vedi sotto) |
 | Segreto | `MAIL_USERNAME`, `MAIL_PASSWORD` | account SMTP della posta del Workspace da cui parte l'avviso di accesso di emergenza (#36; lo riuserà anche #46). `MAIL_PASSWORD` dev'essere una **password per le app** di Google (l'account deve avere la verifica in due passaggi): con la password normale Gmail risponde 535 e l'avviso non parte, senza che nessuno se ne accorga |
 | Segreto | `MIGRAZIONI_TOKEN` | stringa lunga e casuale, per la prima installazione |
-| Segreto | `CRON_TOKEN` | stringa lunga e casuale (almeno 32 caratteri, solo lettere e cifre), per il cron HTTP (vedi *Compiti periodici*), diversa per ogni ambiente. **Obbligatorio:** senza, la pubblicazione si ferma, quindi va creato in produzione e in prova prima della prima pubblicazione |
+| Segreto | `CRON_TOKEN` | stringa lunga e casuale (almeno 32 caratteri, solo lettere e cifre), per il cron HTTP (vedi *Compiti periodici*). **Obbligatorio:** senza, la pubblicazione si ferma, quindi va creato prima della prima pubblicazione |
 | Segreto (facoltativo) | `DRIVE_CREDENZIALI` | il file JSON del service account Google per il drive condiviso (#68), codificato in base64 su una riga (`base64 -w0 chiave.json`). Senza, l'app funziona ma il backup non parte e lo stato del sistema lo dice. Un service account non ha spazio suo: la cartella del backup deve stare in un **drive condiviso** (Shared Drive) di cui il service account è membro (*Gestore dei contenuti*); in una cartella di un Drive personale il caricamento fallirebbe con `storageQuotaExceeded`. L'app chiede lo scope `drive.file`; da verificare alla prima prova reale che basti a scrivere in una cartella creata da altri, altrimenti si passa a `https://www.googleapis.com/auth/drive` (costante `SCOPE` in `App\Drive`) |
-| Segreto (facoltativo) | `ANTHROPIC_API_KEY` | la chiave dell'API di Anthropic per i suggerimenti AI di classificazione (#66), una per ambiente. Senza, l'app funziona con regole, storico e revisione: «Chiedi all'AI» segna l'errore sul movimento e basta. Si dà all'organizzazione dell'associazione, con le condizioni commerciali standard e il DPA di Anthropic (#27). Il modello (`claude-opus-5-5`) e i prezzi per il tetto di spesa sono in `config/services.php`; il tetto mensile (5 € di partenza) e l'automatismo dopo l'import (spento) li imposta un Amministratore dalla pagina Impostazioni |
+| Segreto (facoltativo) | `ANTHROPIC_API_KEY` | la chiave dell'API di Anthropic per i suggerimenti AI di classificazione (#66). Senza, l'app funziona con regole, storico e revisione: «Chiedi all'AI» segna l'errore sul movimento e basta. Si dà all'organizzazione dell'associazione, con le condizioni commerciali standard e il DPA di Anthropic (#27). Il modello (`claude-opus-5-5`) e i prezzi per il tetto di spesa sono in `config/services.php`; il tetto mensile (5 € di partenza) e l'automatismo dopo l'import (spento) li imposta un Amministratore dalla pagina Impostazioni |
 | Variabile (facoltativa) | `DRIVE_CARTELLA_BACKUP` | l'id della cartella del drive condiviso dove va il backup (la parte finale dell'indirizzo della cartella) |
-| Variabile (facoltativa, ma su Aruba serve) | `DB_PROVA_DATABASE` | il nome del secondo database MySQL dello spazio di prova di «Impara» (#71, ADR 0003), creato a mano dal pannello con gli stessi privilegi del primo. Senza, l'app usa `<DB_DATABASE>_prova`, che su Aruba non esiste e non si può creare da codice: «Impara» spiega allora che la prova non è configurata. Diverso per produzione e prova |
+| Variabile (facoltativa, ma su Aruba serve) | `DB_PROVA_DATABASE` | il nome del secondo database MySQL dello spazio di prova di «Impara» (#71, ADR 0003), creato a mano dal pannello con gli stessi privilegi del primo. Senza, l'app usa `<DB_DATABASE>_prova`, che su Aruba non esiste e non si può creare da codice: «Impara» spiega allora che la prova non è configurata |
 | Variabile | `SITO_URL` | indirizzo dell'app senza barra finale, es. `https://sito.example/contabilita` |
 | Variabile | `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM_ADDRESS` | trasporto della posta: `smtp`, il server SMTP del Workspace (per Gmail `smtp.gmail.com`, porta `465`: TLS implicito, Laravel sceglie `smtps` da solo) e il mittente. Senza `MAIL_MAILER=smtp` Laravel scrive le email nel log e non le spedisce |
 | Variabile | `GOOGLE_WORKSPACE_DOMAIN` | dominio del Workspace |
-| Variabile | `FTP_CARTELLA` | `contabilita/` oppure `contabilita-test/` |
+| Variabile | `FTP_CARTELLA` | `contabilita/` |
 
 Nessun valore va scritto nel repo. I valori non possono contenere l'apice singolo `'`.
 
-Di suo `scripts/scrivi-env.sh` scrive anche `SESSION_PATH` (il percorso di `SITO_URL`) e `QUEUE_CONNECTION=sync`. Il primo tiene separati i cookie di produzione e prova, che stanno sullo stesso host; il secondo serve perché su Aruba non gira nessun worker (ADR 0001) e le email messe in coda (oggi nessuna, ma #46 ne manderà) non partirebbero mai.
+Di suo `scripts/scrivi-env.sh` scrive anche `SESSION_PATH` (il percorso di `SITO_URL`) e `QUEUE_CONNECTION=sync`. Il primo limita i cookie all'app, che sta sullo stesso host del sito dell'associazione; il secondo serve perché su Aruba non gira nessun worker (ADR 0001) e le email messe in coda (oggi nessuna, ma #46 ne manderà) non partirebbero mai.
 
 ## Estensioni PHP richieste
 
@@ -52,7 +52,7 @@ Ogni uso, riuscito o fallito, finisce nel registro degli accessi e quelli riusci
 
 ## Compiti periodici
 
-Su Aruba c'è solo il cron come chiamata HTTP (ADR 0001). Nel pannello Aruba si crea, per ciascun ambiente, un cron che ogni 10 minuti chiama `<SITO_URL>/manutenzione/cron?token=<CRON_TOKEN>`: l'app avvia da sola i compiti scaduti dall'ultima chiamata (l'elenco e le scadenze sono in `App\CompitiPeriodici`), una volta sola anche dopo giorni di silenzio. La risposta è un JSON con i comandi avviati. Oggi sono tre: la pulizia degli spazi di prova (a mezzanotte), il riepilogo email delle menzioni (alle 8, ora dell'app) e il backup mensile (il primo del mese alle 3). Il token sta nell'indirizzo perché il cron di Aruba non sa mandare intestazioni: finisce nei log di accesso del sito, quindi va tenuto solo lì, cambiato se trapela, e non va riusato altrove. `CRON_TOKEN` è obbligatorio: `scripts/scrivi-env.sh` rifiuta la pubblicazione se manca o è più corto di 32 caratteri, quindi il segreto va creato su GitHub, in produzione e in prova, **prima della prima pubblicazione** (l'endpoint stesso, senza token configurato, risponde sempre 403). Su una VPS basterà `schedule:run` ogni minuto.
+Su Aruba c'è solo il cron come chiamata HTTP (ADR 0001). Nel pannello Aruba si crea un cron che ogni 10 minuti chiama `<SITO_URL>/manutenzione/cron?token=<CRON_TOKEN>`: l'app avvia da sola i compiti scaduti dall'ultima chiamata (l'elenco e le scadenze sono in `App\CompitiPeriodici`), una volta sola anche dopo giorni di silenzio. La risposta è un JSON con i comandi avviati. Oggi sono tre: la pulizia degli spazi di prova (a mezzanotte), il riepilogo email delle menzioni (alle 8, ora dell'app) e il backup mensile (il primo del mese alle 3). Il token sta nell'indirizzo perché il cron di Aruba non sa mandare intestazioni: finisce nei log di accesso del sito, quindi va tenuto solo lì, cambiato se trapela, e non va riusato altrove. `CRON_TOKEN` è obbligatorio: `scripts/scrivi-env.sh` rifiuta la pubblicazione se manca o è più corto di 32 caratteri, quindi il segreto va creato su GitHub **prima della prima pubblicazione** (l'endpoint stesso, senza token configurato, risponde sempre 403). Su una VPS basterà `schedule:run` ogni minuto.
 
 Le email delle menzioni usano la posta di `MAIL_*` e non contengono mai il testo della nota. Dopo la pubblicazione di #46 serve avviare le migrazioni dalla pagina *Migrazioni*.
 

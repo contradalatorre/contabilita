@@ -1,10 +1,10 @@
 name: Test
 
 # Stesso percorso del locale: i test girano nei contenitori di docker-compose.yml.
-# Su main e prova li lancia pubblica.yml prima di pubblicare (workflow_call), per non farli girare due volte.
+# Su main li lancia pubblica.yml prima di pubblicare (workflow_call), per non farli girare due volte.
 on:
   push:
-    branches-ignore: [main, prova]
+    branches-ignore: [main]
   workflow_call:
 
 permissions:

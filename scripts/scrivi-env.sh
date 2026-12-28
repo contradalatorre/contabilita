@@ -54,8 +54,8 @@ fi
 # Senza barra finale, come lo vuole anche il controllo di raggiungibilità: il redirect di Google deve combaciare.
 APP_URL="${APP_URL%/}"
 
-# Produzione e prova stanno sullo stesso host: il cookie di sessione (e XSRF-TOKEN) va limitato al percorso dell'app,
-# se no i due ambienti si buttano fuori a vicenda.
+# L'app sta sullo stesso host del sito dell'associazione: il cookie di sessione (e XSRF-TOKEN) va limitato al percorso dell'app,
+# se no viaggia anche verso il resto del sito.
 resto="${APP_URL#*://}"
 case "$resto" in
     */*) percorso="/${resto#*/}" ;;

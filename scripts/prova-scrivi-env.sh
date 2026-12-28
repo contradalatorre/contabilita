@@ -21,7 +21,6 @@ verifica '! (DB_PASSWORD="a'"'"'b" sh ./scrivi-env.sh >/dev/null 2>&1)' "un apic
 verifica '! (DB_PASSWORD="$(printf "a\nb")" sh ./scrivi-env.sh >/dev/null 2>&1)' "un a capo in un valore è rifiutato"
 verifica 'APP_URL=https://sito.example/contabilita/ sh ./scrivi-env.sh | grep -qxF "GOOGLE_REDIRECT_URI='"'"'https://sito.example/contabilita/accesso/google/ritorno'"'"'"' "la barra finale di APP_URL non finisce nel redirect"
 verifica 'echo "$env_scritto" | grep -qxF "SESSION_PATH='"'"'/contabilita'"'"'"' "il cookie di sessione è limitato al percorso dell app"
-verifica 'APP_URL=https://sito.example/contabilita-test/ sh ./scrivi-env.sh | grep -qxF "SESSION_PATH='"'"'/contabilita-test'"'"'"' "la prova ha un percorso di sessione diverso dalla produzione"
 verifica 'APP_URL=https://sito.example sh ./scrivi-env.sh | grep -qxF "SESSION_PATH='"'"'/'"'"'"' "senza percorso nell indirizzo la sessione vale per tutto il sito"
 verifica 'echo "$env_scritto" | grep -qxF "QUEUE_CONNECTION=sync"' "le code girano in modo sincrono, senza worker"
 verifica 'echo "$env_scritto" | grep -qxF "MAIL_MAILER='"'"'smtp'"'"'"' "il trasporto della posta è scritto nel .env"
