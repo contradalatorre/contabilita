@@ -58,7 +58,9 @@ $database = [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'engine' => null,
+            // Su Aruba il motore predefinito è MyISAM: niente transazioni né lock di riga, e indici unici su varchar(255)
+            // utf8mb4 oltre il suo limite di 1000 byte. L'app si regge su transazioni e lockForUpdate.
+            'engine' => 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
